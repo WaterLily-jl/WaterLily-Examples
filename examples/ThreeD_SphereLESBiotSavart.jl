@@ -15,8 +15,8 @@ function option(name, default::T) where T
     T <: AbstractString ? String(v) : parse(T, v)
 end
 
-# `udf` and its keyword arguments for `sim_step!`: an SGS model of WaterLily with the cell diagonal as filter width
-sgs_model(sgs) = sgs=="none" ? (nothing, (;)) : (sgs!, (; νₜ=getfield(WaterLily, Symbol(sgs)), Δ=√3))
+# `udf` and its keyword arguments for `sim_step!`: an SGS model of WaterLily with its default constant and filter width `Δ=1`
+sgs_model(sgs) = sgs=="none" ? (nothing, (;)) : (sgs!, (; νₜ=getfield(WaterLily, Symbol(sgs))))
 
 # Sphere of diameter 2R=2^(p+1) cells, centred 1.5R from the inlet of a (7.5R,3R,3R) domain
 function sphere(p; Re=3700, U=1, T=Float32, mem=CuArray, λ=cds)
@@ -28,12 +28,12 @@ end
 # Metrics
 drag_coefficient(sim) = -WaterLily.total_force(sim)[1]/(0.5sim.U^2*π*(sim.L/2)^2) # `total_force` is the force on the fluid
 time_average(f, t) = sum(f[2:end].*diff(t))/sum(diff(t))
-function recirculation_length(U, L) # from the sphere centre to where the mean velocity on the wake axis changes sign, in diameters
+function recirculation_length(U, L) # from the rear of the sphere to where the mean velocity on the wake axis changes sign, in diameters
     c = size(U,2)÷2 # the axis is between the cells c and c+1, and the sphere centre is at x=c-1
     u = [sum(U[i,j,k,1] for j ∈ c:c+1, k ∈ c:c+1)/4 for i ∈ axes(U,1)]
     r = c+L÷2+2:length(u)-1 # behind the sphere
     i = r[findfirst(i -> u[i] < 0 ≤ u[i+1], r)]
-    (i-2+u[i]/(u[i]-u[i+1])-(c-1))/L # u[i] is at x=i-2
+    (i-2+u[i]/(u[i]-u[i+1])-(c-1))/L-1/2 # u[i] is at x=i-2
 end
 
 # I/O
@@ -83,7 +83,7 @@ end
 
 p, sgs = option("p", 4), option("sgs", "smagorinsky")
 sim, meanflow, CD, t = sphere_les(p; sgs, datadir=option("datadir", "data_p$(p)_$(sgs)"), restart=option("restart", 0))
-# DNS of Rodriguez et al. 2011 (https://doi.org/10.1017/jfm.2011.136): CD=0.394
+# DNS of Rodriguez et al. 2011 (https://doi.org/10.1017/jfm.2011.136): CD=0.394, L/D=2.28
 println("▷ ΔT [CTU] = "*@sprintf("%.2f", WaterLily.time(meanflow)*sim.U/sim.L))
 println("▷ CD_mean = "*@sprintf("%.3f", time_average(CD, t)))
 println("▷ L/D = "*@sprintf("%.2f", recirculation_length(meanflow.U|>Array, sim.L)))
