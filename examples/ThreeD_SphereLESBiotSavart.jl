@@ -1,13 +1,13 @@
 using Printf, StaticArrays, CUDA, JLD2, WaterLily, BiotSavartBCs
-using WaterLily: sgs!
 
 # Large-eddy simulation of the flow past a sphere at Re=3700 with Biot-Savart boundary conditions.
 # Options are given as `--name=value`, for example
-#   julia --project examples/ThreeD_SphereLESBiotSavart.jl --p=5 --sgs=false
-#   --p=4         resolution: the diameter is 2^(p+1) cells
-#   --sgs=true    explicit LES (Smagorinsky model, `cds` convection); false: implicit LES (`quick` convection)
-#   --restart=0   time (in CTU) of the saved state to continue from; 0 starts from rest
-#   --datadir=... directory of the saved states, `data_p$(p)_sgs` or `data_p$(p)` by default
+#   julia --project examples/ThreeD_SphereLESBiotSavart.jl --p=5 --sgs=wale
+#   --p=4              resolution: the diameter is 2^(p+1) cells
+#   --sgs=smagorinsky  explicit LES with the `smagorinsky`, `vreman` or `wale` model and `cds` convection,
+#                      or `none` for an implicit LES with `quick` convection
+#   --restart=0        time (in CTU) of the saved state to continue from; 0 starts from rest
+#   --datadir=...      directory of the saved states, `data_p$(p)_$(sgs)` by default
 function option(name, default::T) where T
     i = findfirst(startswith("--$name="), ARGS)
     isnothing(i) && return default
@@ -15,14 +15,8 @@ function option(name, default::T) where T
     T <: AbstractString ? String(v) : parse(T, v)
 end
 
-# Smagorinsky-Lilly SGS model
-smagorinsky(I::CartesianIndex{m}; S, Cs, Δ) where m = (Cs*Δ)^2*sqrt(2sum(S[I,i,j]^2 for i ∈ 1:m, j ∈ 1:m))
-# Keyword arguments of `sgs!`: the model, its constants and `S`, a working array holding a tensor for each cell
-function sgs_kwargs(sim; Cs=0.17, Δ=√3)
-    p = sim.flow.p; T = eltype(p)
-    S = similar(p, size(p)..., ndims(p), ndims(p)); S .= 0
-    (; νₜ=smagorinsky, S, Cs=T(Cs), Δ=T(Δ))
-end
+# `udf` and its keyword arguments for `sim_step!`: an SGS model of WaterLily with the cell diagonal as filter width
+sgs_model(sgs) = sgs=="none" ? (nothing, (;)) : (sgs!, (; νₜ=getfield(WaterLily, Symbol(sgs)), Δ=√3))
 
 # Sphere of diameter 2R=2^(p+1) cells, centred 1.5R from the inlet of a (7.5R,3R,3R) domain
 function sphere(p; Re=3700, U=1, T=Float32, mem=CuArray, λ=cds)
@@ -60,11 +54,11 @@ end
 # `time_max` or later, the saved results are only loaded.
 # The explicit LES uses the non-dissipative `cds` scheme, so the SGS model is the only grid-scale dissipation;
 # the implicit LES relies on the dissipation of `quick`.
-function sphere_les(p=4; explicit=true, restart=0, datadir=explicit ? "data_p$(p)_sgs" : "data_p$(p)",
+function sphere_les(p=4; sgs="smagorinsky", restart=0, datadir="data_p$(p)_$(sgs)",
         time_max=300, stats_init=100, stats_interval=0.1, save_interval=50, kwargs...)
-    sim = sphere(p; λ=explicit ? cds : quick, kwargs...)
-    udf, udf_kwargs = explicit ? (sgs!, sgs_kwargs(sim)) : (nothing, (;))
-    println("Sphere LES: p=$p, $(explicit ? "Smagorinsky + cds" : "implicit (quick)"), datadir=$datadir")
+    sim = sphere(p; λ=sgs=="none" ? quick : cds, kwargs...)
+    udf, udf_kwargs = sgs_model(sgs)
+    println("Sphere LES: p=$p, sgs=$sgs, datadir=$datadir")
     mkpath(datadir)
     restart > 0 && load!(sim; fname=state_files(datadir, p, restart)[1])
     sim_step!(sim, stats_init; remeasure=false, verbose=true, udf, udf_kwargs...)
@@ -87,9 +81,8 @@ function sphere_les(p=4; explicit=true, restart=0, datadir=explicit ? "data_p$(p
     return sim, meanflow, CD, t
 end
 
-p, explicit = option("p", 4), option("sgs", true)
-datadir = option("datadir", explicit ? "data_p$(p)_sgs" : "data_p$(p)")
-sim, meanflow, CD, t = sphere_les(p; explicit, datadir, restart=option("restart", 0))
+p, sgs = option("p", 4), option("sgs", "smagorinsky")
+sim, meanflow, CD, t = sphere_les(p; sgs, datadir=option("datadir", "data_p$(p)_$(sgs)"), restart=option("restart", 0))
 # DNS of Rodriguez et al. 2011 (https://doi.org/10.1017/jfm.2011.136): CD=0.394
 println("▷ ΔT [CTU] = "*@sprintf("%.2f", WaterLily.time(meanflow)*sim.U/sim.L))
 println("▷ CD_mean = "*@sprintf("%.3f", time_average(CD, t)))
@@ -101,8 +94,8 @@ if isinteractive()
     viz!(sim) # 3D
     viz!(sim; d=2) # 2D
     # Run and visualize
-    udf, udf_kwargs = explicit ? (sgs!, pairs(sgs_kwargs(sim))) : (nothing, nothing)
-    viz!(sim; duration=10, remeasure=false, udf, udf_kwargs)
+    udf, udf_kwargs = sgs_model(sgs)
+    viz!(sim; duration=10, remeasure=false, udf, udf_kwargs=pairs(udf_kwargs))
 
     # Visualize the meanflow
     viz!(sim, meanflow.U[:,:,:,1]; d=2, levels=20)
