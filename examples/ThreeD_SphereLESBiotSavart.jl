@@ -1,143 +1,103 @@
-using Printf, StaticArrays, CUDA, JLD2, WaterLily, Pkg
-using BiotSavartBCs
-using WaterLily: dot, sgs!
+using Printf, StaticArrays, CUDA, JLD2, WaterLily, BiotSavartBCs
 
-# utils for command line arguments
-iarg(arg) = occursin.(arg, ARGS) |> findfirst
-iarg(arg, args) = occursin.(arg, args) |> findfirst
-arg_value(arg) = split(ARGS[iarg(arg)], "=")[end]
-arg_value(arg, args) = split(args[iarg(arg, args)], "=")[end]
-metaparse(x) = eval(Meta.parse(x))
-# SGS model
-smagorinsky(I::CartesianIndex{m} where m; S, Cs, Δ) = @views (Cs*Δ)^2*sqrt(2dot(S[I,:,:],S[I,:,:])) # Smagorinsky-Lilly SGS model
-# I/O
-function save_sim(sim, meanflow, force, t)
-    t_str = @sprintf("%i", sim_time(sim))
-    save!(fname_save * "_t$(t_str).jld2", sim)
-    save!(fname_save * "_t$(t_str)_meanflow.jld2", meanflow)
-    jldsave(fname_save * "_t$(t_str)_force.jld2"; force, t)
+# Large-eddy simulation of the flow past a sphere at Re=3700 with Biot-Savart boundary conditions.
+# Options are given as `--name=value`, for example
+#   julia --project examples/ThreeD_SphereLESBiotSavart.jl --p=5 --sgs=wale
+#   --p=4              resolution: the diameter is 2^(p+1) cells
+#   --sgs=smagorinsky  explicit LES with the `smagorinsky`, `vreman` or `wale` model and `cds` convection,
+#                      or `none` for an implicit LES with `quick` convection
+#   --restart=0        time (in CTU) of the saved state to continue from; 0 starts from rest
+#   --datadir=...      directory of the saved states, `data_p$(p)_$(sgs)` by default
+function option(name, default::T) where T
+    i = findfirst(startswith("--$name="), ARGS)
+    isnothing(i) && return default
+    v = split(ARGS[i], "="; limit=2)[2]
+    T <: AbstractString ? String(v) : parse(T, v)
 end
-function read_forces(fname)
-    obj = jldopen(fname)
-    return obj["force"], obj["t"]
-end
-# Sphere
-function sphere(m; n=5m÷2, R=m÷3, U=1, Re=3700, T=Float32, mem=CuArray, λ=quick)
+
+# `udf` and its keyword arguments for `sim_step!`: an SGS model of WaterLily with its default constant and filter width `Δ=1`
+sgs_model(sgs) = sgs=="none" ? (nothing, (;)) : (sgs!, (; νₜ=getfield(WaterLily, Symbol(sgs))))
+
+# Sphere of diameter 2R=2^(p+1) cells, centred 1.5R from the inlet of a (7.5R,3R,3R) domain
+function sphere(p; Re=3700, U=1, T=Float32, mem=CuArray, λ=cds)
+    R = 2^p; m = 3R
     body = AutoBody((x,t)->√sum(abs2,x .- m÷2)-R)
-    BiotSimulation((n,m,m), (U,0,0), 2R; ν=U*2R/Re, body, T, mem, λ)
+    BiotSimulation((5m÷2,m,m), (U,0,0), 2R; ν=U*2R/Re, body, T, mem, λ)
 end
+
 # Metrics
-recirculation_length(U) = findfirst(axes(U,1)) do i
-    (U[i,m÷2,m÷2,1] < 0) && (U[i+1,m÷2,m÷2,1] > 10eps(eltype(U)))
-end |> i -> (i- m÷2)/2R
+drag_coefficient(sim) = -WaterLily.total_force(sim)[1]/(0.5sim.U^2*π*(sim.L/2)^2) # `total_force` is the force on the fluid
+time_average(f, t) = sum(f[2:end].*diff(t))/sum(diff(t))
+function recirculation_length(U, L) # from the rear of the sphere to where the mean velocity on the wake axis changes sign, in diameters
+    c = size(U,2)÷2 # the axis is between the cells c and c+1, and the sphere centre is at x=c-1
+    u = [sum(U[i,j,k,1] for j ∈ c:c+1, k ∈ c:c+1)/4 for i ∈ axes(U,1)]
+    r = c+L÷2+2:length(u)-1 # behind the sphere
+    i = r[findfirst(i -> u[i] < 0 ≤ u[i+1], r)]
+    (i-2+u[i]/(u[i]-u[i+1])-(c-1))/L-1/2 # u[i] is at x=i-2
+end
 
-function run_sim(p; m=3*2^p, R=m÷3, U=1, Re=3700, mem=CuArray, T=Float32, restart=nothing, restart_stats=nothing, restart_force=nothing)
-    sim = sphere(m; R, U, Re, T, mem, λ)
-    S = zeros(T, size(sim.flow.p)..., ndims(sim.flow.p), ndims(sim.flow.p)) |> mem # working array holding a tensor for each cell
-    force, t = Vector{T}[] ,T[] # force coefficients, time
+# I/O
+state_files(datadir, p, t) = joinpath(datadir, @sprintf("p%i_t%i", p, t)) .* (".jld2", "_meanflow.jld2", "_force.jld2")
+function save_state(datadir, p, sim, meanflow, CD, t)
+    fsim, fmean, fforce = state_files(datadir, p, floor(sim_time(sim)))
+    save!(fsim, sim); save!(fmean, meanflow); jldsave(fforce; CD, t)
+    println("Saved: $fsim")
+end
+function load_stats!(datadir, p, restart, meanflow)
+    _, fmean, fforce = state_files(datadir, p, restart)
+    load!(meanflow; fname=fmean)
+    jldopen(f -> (f["CD"], f["t"]), fforce)
+end
 
-    if !isnothing(restart)
-        load!(sim; fname=restart)
-        println("Loaded: $restart")
-    end
-    sim_step!(sim, stats_init; remeasure=false, verbose=true, udf, νₜ=smagorinsky, S, Cs, Δ)
+# Run until `time_max`. From `stats_init` on, the mean flow and the drag are sampled every `stats_interval` and the state
+# is saved every `save_interval` (all in CTU). `restart` is the time of the saved state to continue from; if it is
+# `time_max` or later, the saved results are only loaded.
+# The explicit LES uses the non-dissipative `cds` scheme, so the SGS model is the only grid-scale dissipation;
+# the implicit LES relies on the dissipation of `quick`.
+function sphere_les(p=4; sgs="smagorinsky", restart=0, datadir="data_p$(p)_$(sgs)",
+        time_max=300, stats_init=100, stats_interval=0.1, save_interval=50, kwargs...)
+    sim = sphere(p; λ=sgs=="none" ? quick : cds, kwargs...)
+    udf, udf_kwargs = sgs_model(sgs)
+    println("Sphere LES: p=$p, sgs=$sgs, datadir=$datadir")
+    mkpath(datadir)
+    restart > 0 && load!(sim; fname=state_files(datadir, p, restart)[1])
+    sim_step!(sim, stats_init; remeasure=false, verbose=true, udf, udf_kwargs...)
 
     meanflow = MeanFlow(sim.flow; uu_stats=true)
-    if !isnothing(restart_stats)
-        load!(meanflow; fname=restart_stats)
-        println("Loaded: $restart_stats")
-        force, t = read_forces(restart_force)
-        println("Loaded: $restart_force")
-    end
-
-    println("\nComputing mean flow statistics from: T=$(sim_time(sim))\n\
-    Total accumulated: T=$(WaterLily.time(meanflow)*sim.U/sim.L)\n\
-    Remaining: T=$(time_max-stats_init-WaterLily.time(meanflow)*sim.U/sim.L)\n")
+    CD, t = eltype(sim.flow.p)[], eltype(sim.flow.p)[]
+    restart > 0 && ((CD, t) = load_stats!(datadir, p, restart, meanflow))
 
     next_save = sim_time(sim) + save_interval
     while sim_time(sim) < time_max
-        sim_step!(sim, sim_time(sim)+stats_interval; remeasure=false, verbose=false, udf, νₜ=smagorinsky, S, Cs, Δ)
+        sim_step!(sim, sim_time(sim)+stats_interval; remeasure=false, udf, udf_kwargs...)
         sim_info(sim)
-
         WaterLily.update!(meanflow, sim.flow)
-        push!(force, WaterLily.total_force(sim)/(0.5*sim.U^2*sim.L^2))
-        push!(t, sim_time(sim))
-
-        if WaterLily.sim_time(sim) > next_save || sim_time(sim) > time_max
-            save_sim(sim, meanflow, force, t)
-            next_save = sim_time(sim) + save_interval
-            println("Saved simulation and mean flow statistics.")
+        push!(CD, drag_coefficient(sim)); push!(t, sim_time(sim))
+        if sim_time(sim) ≥ min(next_save, time_max)
+            save_state(datadir, p, sim, meanflow, CD, t)
+            next_save += save_interval
         end
-
     end
-    return sim, meanflow, mapreduce(permutedims, vcat, force), t
+    return sim, meanflow, CD, t
 end
 
-mem = CuArray
-T = Float32
-Re = 3700
-time_max = 300 # in CTU
-stats_init = 100 # in CTU
-stats_interval = 0.1 # in CTU
-save_interval = 50 # in CTU
+p, sgs = option("p", 4), option("sgs", "smagorinsky")
+sim, meanflow, CD, t = sphere_les(p; sgs, datadir=option("datadir", "data_p$(p)_$(sgs)"), restart=option("restart", 0))
+# DNS of Rodriguez et al. 2011 (https://doi.org/10.1017/jfm.2011.136): CD=0.394, L/D=2.28
+println("▷ ΔT [CTU] = "*@sprintf("%.2f", WaterLily.time(meanflow)*sim.U/sim.L))
+println("▷ CD_mean = "*@sprintf("%.3f", time_average(CD, t)))
+println("▷ L/D = "*@sprintf("%.2f", recirculation_length(meanflow.U|>Array, sim.L)))
 
-p = !isnothing(iarg("p", ARGS)) ? arg_value("p", ARGS) |> metaparse : 4
-explicit_sgs = !isnothing(iarg("smag", ARGS)) ? arg_value("smag", ARGS) |> metaparse : true
-m = 3*2^p
-R = m÷3
-U = 1
-udf = explicit_sgs ? sgs! : nothing
-# Convective scheme: energy-conserving `cds` base + a small upwind (`quick`) mixture
-# `cds` alone is non-dissipative and Smagorinsky νₜ∝|S|≈0 in the irrotational freestream, so grid-scale
-# noise is never damped and advects to the sphere as streaks.
-# C_blend>0 adds a strain-independent grid-scale dissipation that removes them. 0 ⇒ pure cds.
-const C_blend = T(0.1)
-cds_blend(u,c,d) = (1-C_blend)*cds(u,c,d) + C_blend*quick(u,c,d)
-λ = explicit_sgs ? cds_blend : quick
-Cs = T(0.17) # Smagorinsky constant
-Δ = sqrt(1^2 + 1^2 + 1^2) |> T # Filter width
+## Visualization (in an interactive session) -------
+if isinteractive()
+    using GLMakie
+    viz!(sim) # 3D
+    viz!(sim; d=2) # 2D
+    # Run and visualize
+    udf, udf_kwargs = sgs_model(sgs)
+    viz!(sim; duration=10, remeasure=false, udf, udf_kwargs=pairs(udf_kwargs))
 
-datadir = !isnothing(iarg("datadir", ARGS)) ? arg_value("datadir", ARGS) |> String : explicit_sgs ? "data_p$(p)_sgs" : "data_p$(p)"
-fname_save = joinpath(datadir,"p$(p)")
-restart = nothing #  "data/p4_t100.jld2"
-restart_stats = nothing # "data/p4_t100_meanflow.jld2"
-restart_force = nothing # "data/p4_t100_force.jld2"
-
-function main(;load_time=nothing)
-    if isnothing(load_time)
-        mkpath(datadir)
-        println("Running: p=$p, udf=$udf, λ=$λ, datadir=$datadir")
-        return run_sim(p; m, R, U, mem, Re, T, restart, restart_stats, restart_force)
-    else
-        t_str = @sprintf("%i", load_time)
-        sim = sphere(m; R, U, Re, T, mem, λ)
-        fname = "$(fname_save)_t$(t_str).jld2"
-        load!(sim; fname)
-        println("Loaded: $fname")
-        meanflow = MeanFlow(sim.flow; uu_stats=true)
-        fname = "$(fname_save)_t$(t_str)_meanflow.jld2"
-        load!(meanflow; fname)
-        println("Loaded: $fname")
-        fname = "$(fname_save)_t$(t_str)_force.jld2"
-        force, t = read_forces(fname)
-        println("Loaded: $fname")
-        return sim, meanflow,  mapreduce(permutedims, vcat, force), t
-    end
+    # Visualize the meanflow
+    viz!(sim, meanflow.U[:,:,:,1]; d=2, levels=20)
+    viz!(sim, uu(meanflow)[:,:,:,1,1]; d=2, clims=(0.00552,0.0554), threshhold=1e-5,levels=12) # same contour levels as Rodriguez et al. 2011
 end
-
-sim, meanflow, force, t = main() # load_time=200
-println("▷ ΔT [CTU] = "*@sprintf("%.2f", WaterLily.time(meanflow)/2R*U))
-println("▷ CD_mean = "*@sprintf("%.2f", sum(force[2:end,1].*diff(t))/sum(diff(t))))
-println("▷ L/D = "*@sprintf("%.2f", recirculation_length(meanflow.U|>Array)))
-
-## Visualization -------
-using GLMakie
-viz!(sim) # 3D
-viz!(sim; d=2) # 2D
-# Run and visualize
-S = zeros(T, size(sim.flow.p)..., ndims(sim.flow.p), ndims(sim.flow.p)) |> mem
-viz!(sim;duration=10,remeasure=false,udf,udf_kwargs=(:S=>S,:νₜ=>smagorinsky,:Cs=>Cs,:Δ=>Δ))
-
-# Visualize the meanflow
-viz!(sim, meanflow.U[:,:,:,1]; d=2, levels=20)
-viz!(sim, uu(meanflow)[:,:,:,1,1]; d=2, clims=(0.00552,0.0554), threshhold=1e-5,levels=12) # same contour levels as Rodriguez et al. 2011 https://doi.org/10.1017/jfm.2011.136
