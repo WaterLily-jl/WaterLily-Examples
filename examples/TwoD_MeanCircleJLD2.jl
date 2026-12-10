@@ -17,7 +17,7 @@ function run(time_max)
     while sim_time(sim) < time_max
         sim_step!(sim, sim_time(sim)+stats_interval; remeasure=false, verbose=false)
         sim_info(sim)
-        WaterLily.update!(meanflow, sim.flow)
+        WaterLily.update!(meanflow, sim)
 
         if WaterLily.sim_time(sim) > next_save || sim_time(sim) > time_max
             save!("circle_t$(@sprintf "%.2f" sim_time(sim)).jld2", sim)
@@ -31,7 +31,7 @@ end
 # Init mean flow stats and run for 20 CTU
 stats_interval = 0.1 # in CTU
 save_interval = 30 # in CTU
-meanflow = MeanFlow(sim.flow; uu_stats=true)
+meanflow = MeanFlow(sim; uu_stats=true)
 run(sim_time(sim) + 20)
 
 # Visualise mean flow (not yet converged in time!)
@@ -42,7 +42,7 @@ viz!(sim, ω_mean; clims=(-0.2,0.2), levels=60)
 # Create a new simulation and restore from last saved snapshot
 sim2 = circle(3*2^6, 2^7; mem=CuArray)
 load!(sim2; fname="circle_t$(@sprintf "%.2f" sim_time(sim)).jld2")
-meanflow2 = MeanFlow(sim2.flow; uu_stats=true)
+meanflow2 = MeanFlow(sim2; uu_stats=true)
 load!(meanflow2; fname="circle_mean_t$(@sprintf "%.2f" sim_time(sim)).jld2")
 
 # Check that the restart works

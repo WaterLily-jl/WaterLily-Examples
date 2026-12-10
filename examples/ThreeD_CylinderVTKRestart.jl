@@ -34,6 +34,6 @@ t₀ = sim_time(restart); duration = 10; tstep = 0.1
     # write again to the "TwoD_circle_vtk_restart.pvd" file
     save!(wr2, restart)
     # print time step
-    println("tU/L=",round(tᵢ,digits=4),", Δt=",round(restart.flow.Δt[end],digits=3))
+    println("tU/L=",round(tᵢ,digits=4),", Δt=",round(restart.clock.Δt,digits=3))
 end
 close(wr2)

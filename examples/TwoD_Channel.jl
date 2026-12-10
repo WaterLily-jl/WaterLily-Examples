@@ -7,17 +7,17 @@ function channel_BC!(u)
     @loop u[I,1] = -u[I+δ(2,I),1] over I ∈ slice(N,1,2)
 end
 
-import WaterLily: mom_step!,mom_predict!,mom_correct!,mom_project!,scale_u!,CFL,AbstractFlow
-# overwrite mom_step! to inject channel BC after each project! call
-@fastmath function mom_step!(a::AbstractFlow,b::AbstractPoisson;udf=nothing,kwargs...)
-    a.u⁰ .= a.u; scale_u!(a,0); t₁ = sum(a.Δt); t₀ = t₁-a.Δt[end]
+import WaterLily: mom_step!,mom_predict!,mom_correct!,mom_project!,CFL
+# specialise mom_step! on Flow to inject the channel BC after each mom_project! call
+@fastmath function mom_step!(a::Flow{D,T},b::AbstractPoisson,t,Δt;udf=nothing,poisson_kwargs=(;),kwargs...) where {D,T}
+    copyto!(a.u⁰,a.u); fill!(a.u,0); Δt = T(Δt); t₀ = T(t); t₁ = t₀+Δt
     # predictor u → u'
-    mom_predict!(a,t₀,t₁;udf,kwargs...)
-    mom_project!(a,b,1,t₁); channel_BC!(a.u)
+    mom_predict!(a,t₀,Δt;udf,kwargs...)
+    mom_project!(a,b,1,t₁,Δt;poisson_kwargs...); channel_BC!(a.u)
     # corrector u → u¹
-    mom_correct!(a,t₁;udf,kwargs...)
-    mom_project!(a,b,2,t₁); channel_BC!(a.u)
-    push!(a.Δt,CFL(a))
+    mom_correct!(a,t₁,Δt;udf,kwargs...)
+    mom_project!(a,b,2,t₁,Δt;poisson_kwargs...); channel_BC!(a.u)
+    CFL(a) # the next time step
 end
 
 function channel(;L=2^6,U=1.0,Re=200,T=Float32,mem=Array)
