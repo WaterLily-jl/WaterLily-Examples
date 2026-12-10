@@ -134,7 +134,7 @@ Standard loop: iterate over absolute times with `range(t₀, t₀+duration; step
 | `sim.flow.u` | Velocity; shape `(n,m,2)` or `(n,m,p,3)`. **Component-last:** `u[I,i]` is component `i` at `CartesianIndex I`. Face-centred (staggered). |
 | `sim.flow.p` | Pressure. Cell-centred. |
 | `sim.flow.σ` | Scratch scalar workspace. May be overwritten internally. |
-| `sim.flow.Δt[end]` | Current timestep. |
+| `sim.clock.Δt` | Next timestep (`sim.clock.Δt⁰` is the last one, `sim.clock.it` the number of steps taken). |
 | `sim.L`, `sim.U`, `sim.flow.ν` | Reference scales. |
 
 - **Ghost cells:** arrays include one ghost layer on each face. Use `@inside` or `inside(a)` to restrict to physical cells.
@@ -178,7 +178,7 @@ Forces and moments are returned in simulation units and should typically be scal
 | VTK restart | `restart_sim!` | `ThreeD_CylinderVTKRestart.jl` |
 | Mean flow / Reynolds stresses | `MeanFlow`, `WaterLily.update!`, `uu` | `TwoD_MeanCircleJLD2.jl`, `ThreeD_SphereLESBiotSavart.jl` |
 | Pressure solver log | `WaterLily.logger`, `plot_logger` | `TwoD_Circle.jl` |
-| No-slip domain BCs | Override `WaterLily.mom_step!` | `TwoD_LidCavity.jl`, `TwoD_Channel.jl` |
+| No-slip domain BCs | Specialise `WaterLily.mom_step!` on `Flow` | `TwoD_LidCavity.jl`, `TwoD_Channel.jl` |
 | FSI (OrdinaryDiffEq) | Couple `sim_step!` with ODE solver | `TwoD_CircleVIV.jl` |
 | BiotSavart BCs with a periodic span | `BiotSimulation(...; perdir=(3,))` | `ThreeD_CylinderVIVBiotSavart.jl` |
 | AutoDiff optimisation | Differentiable through `sim_step!` | `TwoD_TandemFoilOptim.jl` |
@@ -200,7 +200,7 @@ Forces and moments are returned in simulation units and should typically be scal
 
 ## Adding no-slip domain BCs
 
-The default domain BCs are reflection with Neumann conditions for the tangential velocity. There are two examples applying no-slip tangential BCs, `TwoD_LidCavity.jl` and `TwoD_Channel.jl`. Both use a simple helper function to update the tangential ghost velocities and overwrite `WaterLily.mom_step!` to call this function after each flow update.
+The default domain BCs are reflection with Neumann conditions for the tangential velocity. There are two examples applying no-slip tangential BCs, `TwoD_LidCavity.jl` and `TwoD_Channel.jl`. Both use a simple helper function to update the tangential ghost velocities and specialise `WaterLily.mom_step!(a::Flow,b,t,Δt;...)` to call this function after each pressure projection; it returns the next time step, `CFL(a)`.
 
 ---
 
@@ -216,7 +216,7 @@ The default domain BCs are reflection with Neumann conditions for the tangential
 | `TwoD_Hover.jl` | Moving+rotating body via map, manual gif loop |
 | `TwoD_RotatingCylinder.jl` | RigidMap with constant ω: spinning cylinder / Magnus lift, interactive `viz_step!` loop |
 | `TwoD_Julia.jl` | Complex SDF (Julia logo) |
-| `TwoD_LidCavity.jl` | Custom BC!, overriding mom_step! |
+| `TwoD_LidCavity.jl` | Custom BC!, specialising mom_step! |
 | `TwoD_Square.jl` | AutoBody set operations (∩) |
 | `TwoD_MultipleBodies.jl` | Union of many AutoBodies, per-body forces |
 | `TwoD_MultipleAbstractBodies.jl` | ParametricBodies + AutoBody combined |

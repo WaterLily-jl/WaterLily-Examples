@@ -16,28 +16,26 @@ WaterLily.logger("test_psolver")
 
 # intialize
 t₀ = sim_time(sim); duration = 1; tstep = 0.1
-forces_p = []; forces_ν = []
+forces_p = []; forces_ν = []; times = []
 
 # step and plot
 anim  = @animate for tᵢ in range(t₀,t₀+duration;step=tstep)
     # update until time tᵢ in the background
-    t = sum(sim.flow.Δt[1:end-1])
-    while t < tᵢ*sim.L/sim.U
+    while sim_time(sim) < tᵢ
 
         # update flow
-        mom_step!(sim.flow,sim.pois)
+        sim_step!(sim;remeasure=false)
+        push!(times,sim_time(sim))
 
         # pressure force
         force = -2WaterLily.pressure_force(sim)[1]
         push!(forces_p,force)
         vforce = -2WaterLily.viscous_force(sim)[1]
         push!(forces_ν,vforce)
-        # update time
-        t += sim.flow.Δt[end]
     end
 
     # print time step
-    println("tU/L=",round(tᵢ,digits=4),",  Δt=",round(sim.flow.Δt[end],digits=3))
+    println("tU/L=",round(tᵢ,digits=4),",  Δt=",round(sim.clock.Δt,digits=3))
     a = sim.flow.σ;
     @inside a[I] = WaterLily.curl(3,I,sim.flow.u)*sim.L/sim.U
     flood(a[inside(a)],clims=(-10,10), legend=false); body_plot!(sim)
@@ -50,8 +48,7 @@ gif(anim,"cylinder.gif")
 plot_logger("test_psolver")
 savefig("psolver.png")
 
-time = cumsum(sim.flow.Δt[4:end-1])
-plot(time/sim.L,forces_p[4:end]/(2sim.L),label="pressure force")
-plot!(time/sim.L,forces_ν[4:end]/(2sim.L),label="viscous force")
+plot(times[4:end],forces_p[4:end]/(2sim.L),label="pressure force")
+plot!(times[4:end],forces_ν[4:end]/(2sim.L),label="viscous force")
 xlabel!("tU/L"); ylabel!("force/ρU²D")
 savefig("forces.png")
