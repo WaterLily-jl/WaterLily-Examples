@@ -55,7 +55,7 @@ drag(flow,body,t) = sum(inside(flow.p)) do I
 end
 
 function Δimpulse!(sim)
-    Δt = sim.flow.Δt[end]*sim.U/sim.L
+    Δt = sim.clock.Δt*sim.U/sim.L
     sim_step!(sim)
     Δt*drag(sim.flow,sim.body,WaterLily.time(sim))
 end

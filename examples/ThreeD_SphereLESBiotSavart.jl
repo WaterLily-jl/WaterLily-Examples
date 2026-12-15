@@ -42,7 +42,7 @@ function run_sim(p; m=3*2^p, R=m÷3, U=1, Re=3700, mem=CuArray, T=Float32, resta
     end
     sim_step!(sim, stats_init; remeasure=false, verbose=true, udf, νₜ=smagorinsky, S, Cs, Δ)
 
-    meanflow = MeanFlow(sim.flow; uu_stats=true)
+    meanflow = MeanFlow(sim; uu_stats=true)
     if !isnothing(restart_stats)
         load!(meanflow; fname=restart_stats)
         println("Loaded: $restart_stats")
@@ -59,7 +59,7 @@ function run_sim(p; m=3*2^p, R=m÷3, U=1, Re=3700, mem=CuArray, T=Float32, resta
         sim_step!(sim, sim_time(sim)+stats_interval; remeasure=false, verbose=false, udf, νₜ=smagorinsky, S, Cs, Δ)
         sim_info(sim)
 
-        WaterLily.update!(meanflow, sim.flow)
+        WaterLily.update!(meanflow, sim)
         push!(force, WaterLily.total_force(sim)/(0.5*sim.U^2*sim.L^2))
         push!(t, sim_time(sim))
 
@@ -114,7 +114,7 @@ function main(;load_time=nothing)
         fname = "$(fname_save)_t$(t_str).jld2"
         load!(sim; fname)
         println("Loaded: $fname")
-        meanflow = MeanFlow(sim.flow; uu_stats=true)
+        meanflow = MeanFlow(sim; uu_stats=true)
         fname = "$(fname_save)_t$(t_str)_meanflow.jld2"
         load!(meanflow; fname)
         println("Loaded: $fname")

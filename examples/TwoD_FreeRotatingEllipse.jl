@@ -23,9 +23,9 @@ function main(L=64;Re=1000,U=1,T=Float32,pivot=T(-0.16),thk=T(0.5),mem=Array,ten
         # update until time tᵢ in the background
         while sim_time(sim) < tᵢ
             # the step we are doing
-            Δt = sim.flow.Δt[end]
+            Δt = sim.clock.Δt
             # get moment
-            moment = -WaterLily.pressure_moment(x₀+xₚ, sim.flow, sim.body)[1]
+            moment = -WaterLily.pressure_moment(x₀+xₚ, sim)[1]
             # update rotation ODE
             α = (moment + Ia * α) / (Is + Ia)
             ω += Δt * α; θ += Δt * ω # Verlet

@@ -22,7 +22,7 @@ sim = hover(64)#;mem=CuArray)
 vtk_velocity(a::AbstractSimulation) = a.flow.u |> Array
 vtk_pressure(a::AbstractSimulation) = a.flow.p |> Array
 vtk_vorticity(a::AbstractSimulation) = (@inside a.flow.σ[I] = WaterLily.curl(3,I,a.flow.u)*a.L/a.U; a.flow.σ |> Array)
-vtk_body(a::AbstractSimulation) = (measure_sdf!(a.flow.σ, a.body, WaterLily.time(a.flow)); a.flow.σ |> Array)
+vtk_body(a::AbstractSimulation) = (measure_sdf!(a.flow.σ, a.body, WaterLily.time(a)); a.flow.σ |> Array)
 function vtk_laplacian(a::AbstractSimulation)
     L = copy(a.flow.μ₁); N = length(size(a.flow.μ₁))
     WaterLily.@loop L[I,:,:] .= WaterLily.S(I,a.flow.u) over I in WaterLily.inside_u(a.flow.u)

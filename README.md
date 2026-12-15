@@ -366,12 +366,12 @@ Computing mean flow statistics (time-averaged velocity, pressure, and velocity f
 function run(time_max; stats_interval=0.1)
     while sim_time(sim) < time_max
         sim_step!(sim, sim_time(sim)+stats_interval)
-        WaterLily.update!(meanflow, sim.flow)
+        WaterLily.update!(meanflow, sim)
     end
 end
 
 sim = circle(3*2^6, 2^7; mem=CuArray)
-meanflow = MeanFlow(sim.flow; uu_stats=true)
+meanflow = MeanFlow(sim; uu_stats=true)
 time_max, stats_interval = 100, 0.1
 run(time_max; stats_interval)
 ```
@@ -383,13 +383,14 @@ given that `uu_stats=true` is set when creating the `meanflow`. Check the [TwoD_
 
 #### Overwriting default functions
 
-Sometimes, it might be useful to overwrite the default functions used in the simulation. For example, the `BC!` function can be overwritten to implement a custom boundary condition, see [this example](examples/TwoD_LidCavity.jl). For example, to overwrite the `mom_step!` function, you will need something like this
+Sometimes, it might be useful to overwrite the default functions used in the simulation. For example, the `BC!` function can be overwritten to implement a custom boundary condition, see [this example](examples/TwoD_LidCavity.jl). For example, to replace the `mom_step!` function, which advances the flow by one time step `Δt` from time `t` and returns the next time step, you can specialise it on `Flow` with something like this
 ```julia
-@fastmath function mom_step!(a::Flow{N},b::AbstractPoisson;udf=nothing,kwargs...) where N
+@fastmath function mom_step!(a::Flow,b::AbstractPoisson,t,Δt;udf=nothing,poisson_kwargs=(;),kwargs...)
     ...do your thing...
+    WaterLily.CFL(a) # the next time step
 end
 ```
-in your main script. This means that internally when WaterLily calls `mom_step!`, it will call this new function and not the one in `src/Flow.jl`. This can be used to implement custom boundary conditions, custom body forces, etc.
+in your main script. This means that internally when `sim_step!` calls `mom_step!`, it will call this new function and not the one in `src/Flow.jl`. This can be used to implement custom boundary conditions, custom body forces, etc.
 
 ### ⚙️ Internal working
 
