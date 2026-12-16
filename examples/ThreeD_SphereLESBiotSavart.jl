@@ -1,7 +1,7 @@
 using Printf, StaticArrays, CUDA, JLD2, WaterLily, BiotSavartBCs
 
 # Large-eddy simulation of the flow past a sphere at Re=3700 with Biot-Savart boundary conditions.
-# Options are given as `--name=value`, for example
+# Options are given as `--name=value` or `--name value`, for example
 #   julia --project examples/ThreeD_SphereLESBiotSavart.jl --p=5 --sgs=wale
 #   --p=4              resolution: the diameter is 2^(p+1) cells
 #   --sgs=smagorinsky  explicit LES with the `smagorinsky`, `vreman` or `wale` model and `cds` convection,
@@ -9,9 +9,9 @@ using Printf, StaticArrays, CUDA, JLD2, WaterLily, BiotSavartBCs
 #   --restart=0        time (in CTU) of the saved state to continue from; 0 starts from rest
 #   --datadir=...      directory of the saved states, `data_p$(p)_$(sgs)` by default
 function option(name, default::T) where T
-    i = findfirst(startswith("--$name="), ARGS)
+    i = findfirst(a -> a=="--$name" || startswith(a, "--$name="), ARGS)
     isnothing(i) && return default
-    v = split(ARGS[i], "="; limit=2)[2]
+    v = occursin('=', ARGS[i]) ? split(ARGS[i], "="; limit=2)[2] : ARGS[i+1]
     T <: AbstractString ? String(v) : parse(T, v)
 end
 
@@ -81,6 +81,10 @@ function sphere_les(p=4; sgs="smagorinsky", restart=0, datadir="data_p$(p)_$(sgs
     return sim, meanflow, CD, t
 end
 
+options = ("p", "sgs", "restart", "datadir")
+for a in filter(startswith("--"), ARGS)
+    first(split(a[3:end], "=")) ∈ options || error("unknown option $a, the options are --", join(options, ", --"))
+end
 p, sgs = option("p", 4), option("sgs", "smagorinsky")
 sim, meanflow, CD, t = sphere_les(p; sgs, datadir=option("datadir", "data_p$(p)_$(sgs)"), restart=option("restart", 0))
 # DNS of Rodriguez et al. 2011 (https://doi.org/10.1017/jfm.2011.136): CD=0.394, L/D=2.28
