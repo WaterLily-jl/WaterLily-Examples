@@ -247,7 +247,7 @@ end
 
 ![Multiple AbstractBody](assets/MultipleAbstractBodies.gif)
 
-> **Note**: The `total_force(sim)`, `pressure_force(sim)`, `viscous_force(sim)` functions will return the **combined force on all of the bodies** in a simulation! See the two examples above for ideas to extract the forces on one or all geometries in a simulation.
+> **Note**: The `total_force(sim)` and `pressure_force(sim)` functions will return the **combined force on all of the bodies** in a simulation! See the two examples above for ideas to extract the forces on one or all geometries in a simulation.
 
 #### Writing to a VTK file
 
