@@ -27,5 +27,7 @@ WaterLilyNarrowBand = "c192da82-d685-4e30-8b0b-b18c69bedd0a"
 WriteVTK = "64499a7a-5c06-52f2-abe2-ccb03c286192"
 
 [compat]
+BiotSavartBCs = "1.3"
+ParametricBodies = "0.3.5"
 WaterLily = "1.13"
 WaterLilyNarrowBand = "0.1.1"
