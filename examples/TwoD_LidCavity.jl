@@ -10,17 +10,17 @@ function lid_BC!(u)
     @loop u[I,2] = -u[I+δ(1,I),2] over I ∈ slice(N,1,1)
 end
 
-import WaterLily: mom_step!,mom_predict!,mom_correct!,mom_project!,scale_u!,CFL,AbstractFlow
-# overwrite mom_step! to inject lid BC after each project! call (convective scheme is flow.λ, set at construction)
-@fastmath function mom_step!(a::AbstractFlow,b::AbstractPoisson;udf=nothing,kwargs...)
-    a.u⁰ .= a.u; scale_u!(a,0); t₁ = sum(a.Δt); t₀ = t₁-a.Δt[end]
+import WaterLily: mom_step!,mom_predict!,mom_correct!,mom_project!,CFL
+# specialise mom_step! on Flow to inject the lid BC after each mom_project! call (convective scheme is flow.λ, set at construction)
+@fastmath function mom_step!(a::Flow{D,T},b::AbstractPoisson,t,Δt;udf=nothing,poisson_kwargs=(;),kwargs...) where {D,T}
+    copyto!(a.u⁰,a.u); fill!(a.u,0); Δt = T(Δt); t₀ = T(t); t₁ = t₀+Δt
     # predictor u → u'
-    mom_predict!(a,t₀,t₁;udf,kwargs...)
-    mom_project!(a,b,1,t₁); lid_BC!(a.u)
+    mom_predict!(a,t₀,Δt;udf,kwargs...)
+    mom_project!(a,b,1,t₁,Δt;poisson_kwargs...); lid_BC!(a.u)
     # corrector u → u¹
-    mom_correct!(a,t₁;udf,kwargs...)
-    mom_project!(a,b,2,t₁); lid_BC!(a.u)
-    push!(a.Δt,CFL(a))
+    mom_correct!(a,t₁,Δt;udf,kwargs...)
+    mom_project!(a,b,2,t₁,Δt;poisson_kwargs...); lid_BC!(a.u)
+    CFL(a) # the next time step
 end
 
 function Lid_cavity(;L=2^6,U=1,Re=100,T=Float32,mem=Array)

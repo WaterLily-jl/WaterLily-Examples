@@ -21,6 +21,6 @@ sim_gif!(sim,duration=30,clims=(-5,5),remeasure=false,plotbody=true,axis=([], fa
 f_total = WaterLily.pressure_force(sim)
 
 # force on _each_ body
-each_force(flow,body) = WaterLily.pressure_force(flow,body)
-each_force(flow,body::WaterLily.SetBody{typeof(min)}) = mapreduce(bod->each_force(flow,bod),hcat,(body.a,body.b))
-each_force(sim.flow,sim.body)
+each_force(flow,body,t) = WaterLily.pressure_force(flow,body,t)
+each_force(flow,body::WaterLily.SetBody{typeof(min)},t) = mapreduce(bod->each_force(flow,bod,t),hcat,(body.a,body.b))
+each_force(sim.flow,sim.body,WaterLily.time(sim))

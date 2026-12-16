@@ -48,5 +48,5 @@ t₀,duration,tstep = round(sim_time(sim)), 50.0, 0.05
     c = [sim.body.curve(s,0.0) for s ∈ 0:1/100:1]
     plot!(getindex.(c,1).+2,getindex.(c,2).+1.5,color="#00A6D6",lw=1)
     # print time step
-    println("tU/L=",round(tᵢ,digits=4),", Δt=",round(sim.flow.Δt[end],digits=3))
+    println("tU/L=",round(tᵢ,digits=4),", Δt=",round(sim.clock.Δt,digits=3))
 end

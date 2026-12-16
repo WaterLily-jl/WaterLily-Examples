@@ -38,6 +38,6 @@ viz!(sim;duration,step,video="2DCirclePeriodicBC.mp4")
 #     # print time step
 #     @inside sim.flow.σ[I] = WaterLily.curl(3,I,sim.flow.u)*sim.L/sim.U
 #     flood(sim.flow.σ|>Array,clims=(-10,10),shift=(-0.5,-0.5)); body_plot!(sim)
-#     println("tU/L=",round(tᵢ,digits=4),", Δt=",round(sim.flow.Δt[end],digits=3))
+#     println("tU/L=",round(tᵢ,digits=4),", Δt=",round(sim.clock.Δt,digits=3))
 # end
 

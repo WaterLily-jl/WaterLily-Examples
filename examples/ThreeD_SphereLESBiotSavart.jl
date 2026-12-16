@@ -63,7 +63,7 @@ function sphere_les(p=4; sgs="smagorinsky", restart=0, datadir="data_p$(p)_$(sgs
     restart > 0 && load!(sim; fname=state_files(datadir, p, restart)[1])
     sim_step!(sim, stats_init; remeasure=false, verbose=true, udf, udf_kwargs...)
 
-    meanflow = MeanFlow(sim.flow; uu_stats=true)
+    meanflow = MeanFlow(sim; uu_stats=true)
     CD, t = eltype(sim.flow.p)[], eltype(sim.flow.p)[]
     restart > 0 && ((CD, t) = load_stats!(datadir, p, restart, meanflow))
 
@@ -71,7 +71,7 @@ function sphere_les(p=4; sgs="smagorinsky", restart=0, datadir="data_p$(p)_$(sgs
     while sim_time(sim) < time_max
         sim_step!(sim, sim_time(sim)+stats_interval; remeasure=false, udf, udf_kwargs...)
         sim_info(sim)
-        WaterLily.update!(meanflow, sim.flow)
+        WaterLily.update!(meanflow, sim)
         push!(CD, drag_coefficient(sim)); push!(t, sim_time(sim))
         if sim_time(sim) ≥ min(next_save, time_max)
             save_state(datadir, p, sim, meanflow, CD, t)
