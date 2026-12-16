@@ -153,7 +153,7 @@ Standard loop: iterate over absolute times with `range(t₀, t₀+duration; step
 ```julia
 total_force(sim)      # pressure + viscous on all bodies combined
 pressure_force(sim)
-viscous_force(sim)
+total_force(sim) - pressure_force(sim)   # viscous part (`viscous_force` is deprecated)
 ```
 
 `total_force` sums over **all** bodies. For per-body forces in a multi-body sim, see `TwoD_MultipleBodies.jl`. 

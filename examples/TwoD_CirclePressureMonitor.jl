@@ -30,7 +30,7 @@ anim  = @animate for tᵢ in range(t₀,t₀+duration;step=tstep)
         # pressure force
         force = -2WaterLily.pressure_force(sim)[1]
         push!(forces_p,force)
-        vforce = -2WaterLily.viscous_force(sim)[1]
+        vforce = -2WaterLily.total_force(sim)[1]-force
         push!(forces_ν,vforce)
     end
 
