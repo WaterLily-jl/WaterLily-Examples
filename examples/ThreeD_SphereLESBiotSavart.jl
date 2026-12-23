@@ -4,8 +4,8 @@ using Printf, StaticArrays, CUDA, JLD2, WaterLily, BiotSavartBCs
 # Options are given as `--name=value` or `--name value`, for example
 #   julia --project examples/ThreeD_SphereLESBiotSavart.jl --p=5 --sgs=wale
 #   --p=4              resolution: the diameter is 2^(p+1) cells
-#   --sgs=smagorinsky  explicit LES with the `smagorinsky`, `vreman` or `wale` model and `cds` convection,
-#                      or `none` for an implicit LES with `quick` convection
+#   --sgs=smagorinsky  explicit LES with the `smagorinsky`, `vreman` or `wale` model and `cds_blend`
+#                      convection, or `none` for an implicit LES with `quick` convection
 #   --restart=0        time (in CTU) of the saved state to continue from; 0 starts from rest
 #   --datadir=...      directory of the saved states, `data_p$(p)_$(sgs)` by default
 function option(name, default::T) where T
@@ -18,22 +18,27 @@ end
 # `udf` and its keyword arguments for `sim_step!`: an SGS model of WaterLily with its default constant and filter width `Δ=1`
 sgs_model(sgs) = sgs=="none" ? (nothing, (;)) : (sgs!, (; νₜ=getfield(WaterLily, Symbol(sgs))))
 
-# Sphere of diameter 2R=2^(p+1) cells, centred 1.5R from the inlet of a (7.5R,3R,3R) domain
-function sphere(p; Re=3700, U=1, T=Float32, mem=CuArray, λ=cds)
-    R = 2^p; m = 3R
-    body = AutoBody((x,t)->√sum(abs2,x .- m÷2)-R)
-    BiotSimulation((5m÷2,m,m), (U,0,0), 2R; ν=U*2R/Re, body, T, mem, λ)
+# Convection scheme of the explicit LES: non-dissipative `cds` with 10% of `quick`, which removes the grid-scale streaks
+# that pure `cds` leaves upstream of the sphere
+cds_blend(u,c,d) = (9cds(u,c,d)+quick(u,c,d))/10
+
+# Sphere of diameter 2R=2^(p+1) cells, centred 1.5R from the inlet of a (7.5R,4R,4R) domain.
+# A domain narrower than two diameters increases the drag.
+function sphere(p; Re=3700, U=1, T=Float32, mem=CuArray, λ=cds_blend)
+    R = 2^p; center = SA[3R÷2,2R,2R]
+    body = AutoBody((x,t)->√sum(abs2,x-center)-R)
+    BiotSimulation((15R÷2,4R,4R), (U,0,0), 2R; ν=U*2R/Re, body, T, mem, λ)
 end
 
 # Metrics
 drag_coefficient(sim) = -WaterLily.total_force(sim)[1]/(0.5sim.U^2*π*(sim.L/2)^2) # `total_force` is the force on the fluid
 time_average(f, t) = sum(f[2:end].*diff(t))/sum(diff(t))
 function recirculation_length(U, L) # from the rear of the sphere to where the mean velocity on the wake axis changes sign, in diameters
-    c = size(U,2)÷2 # the axis is between the cells c and c+1, and the sphere centre is at x=c-1
+    c, x₀ = size(U,2)÷2, 3L÷4 # the axis is between the cells c and c+1, and the sphere centre is at x=x₀
     u = [sum(U[i,j,k,1] for j ∈ c:c+1, k ∈ c:c+1)/4 for i ∈ axes(U,1)]
-    r = c+L÷2+2:length(u)-1 # behind the sphere
+    r = x₀+L÷2+3:length(u)-1 # behind the sphere
     i = r[findfirst(i -> u[i] < 0 ≤ u[i+1], r)]
-    (i-2+u[i]/(u[i]-u[i+1])-(c-1))/L-1/2 # u[i] is at x=i-2
+    (i-2+u[i]/(u[i]-u[i+1])-x₀)/L-1/2 # u[i] is at x=i-2
 end
 
 # I/O
@@ -52,11 +57,10 @@ end
 # Run until `time_max`. From `stats_init` on, the mean flow and the drag are sampled every `stats_interval` and the state
 # is saved every `save_interval` (all in CTU). `restart` is the time of the saved state to continue from; if it is
 # `time_max` or later, the saved results are only loaded.
-# The explicit LES uses the non-dissipative `cds` scheme, so the SGS model is the only grid-scale dissipation;
-# the implicit LES relies on the dissipation of `quick`.
+# The explicit LES uses `cds_blend`, and the implicit LES relies on the dissipation of `quick`.
 function sphere_les(p=4; sgs="smagorinsky", restart=0, datadir="data_p$(p)_$(sgs)",
         time_max=300, stats_init=100, stats_interval=0.1, save_interval=50, kwargs...)
-    sim = sphere(p; λ=sgs=="none" ? quick : cds, kwargs...)
+    sim = sphere(p; λ=sgs=="none" ? quick : cds_blend, kwargs...)
     udf, udf_kwargs = sgs_model(sgs)
     println("Sphere LES: p=$p, sgs=$sgs, datadir=$datadir")
     mkpath(datadir)
