@@ -29,6 +29,7 @@ WriteVTK = "64499a7a-5c06-52f2-abe2-ccb03c286192"
 
 [sources]
 Pathlines = {url = "https://github.com/WaterLily-jl/Pathlines.jl", rev = "main"}
+WaterLily = {url = "https://github.com/WaterLily-jl/WaterLily.jl", rev = "main"}
 
 [compat]
 BiotSavartBCs = "1.3"
