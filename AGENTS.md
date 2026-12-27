@@ -166,6 +166,7 @@ Forces and moments are returned in simulation units and should typically be scal
 - **2D gif:** `sim_gif!(sim; duration, clims, plotbody)` — requires `Plots.jl`.
 - **3D / live:** `viz!(sim; duration, step, ...)` — requires `GLMakie.jl`. `viz!` accepts a scalar-field filler `f(arr, sim)`.
 - See `ThreeD_TaylorGreenVortex.jl` for a full GLMakie example.
+- **3D particle visualization:** with `Pathlines.jl` loaded, `viz!` draws particle pathlines instead of a field (`N`, `K`, `colorrange`). See `ThreeD_VortexRingCollision.jl`.
 
 ---
 
@@ -233,4 +234,5 @@ The default domain BCs are reflection with Neumann conditions for the tangential
 | `ThreeD_CylinderVTKRestart.jl` | VTK write + restart |
 | `ThreeD_SphereLESBiotSavart.jl` | LES, BiotSavart BCs, turbulence statistics |
 | `ThreeD_CylinderVIVBiotSavart.jl` | 1-DOF VIV via RigidMap, BiotSavart BCs with a periodic span |
+| `ThreeD_VortexRingCollision.jl` | `u0` IC forming a ring vortex, 3D particle visualization with Pathlines |
 | `notebooks/Shark.jl` | Pluto notebook: fish SDF + traveling wave map |
