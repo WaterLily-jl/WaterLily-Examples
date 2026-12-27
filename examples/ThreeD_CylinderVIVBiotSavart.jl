@@ -34,13 +34,12 @@ function spring!(sim;mstar=4,Ustar=5,ζ=0)
     sim.body = setmap(sim.body;x₀,V)
 end
 
-# Add the dynamics and displacement logging to Simulation.measure!
+# Move the cylinder, log its displacement and measure it at the end time `t` of each step
 const history = Tuple{Float64,Float64}[]
-function WaterLily.measure!(sim::Simulation,t=WaterLily.time(sim)+sim.clock.Δt)
+function fsi!(sim,t)
     spring!(sim)
     push!(history,(sim_time(sim),sim.body.map.x₀[2]/sim.L))
-    measure!(sim.flow,sim.body;t,ϵ=sim.ϵ)
-    WaterLily.update!(sim.pois)
+    measure!(sim,t)
 end
 
 # Run the simulations with and without strakes on CUDA if available
@@ -48,7 +47,7 @@ D,Re,iso_level,duration = 32,300,5,60
 mem = CUDA.functional() ? CuArray : Array
 histories = map((false,true)) do strakes
     sim = viv_cylinder(D;Re,strakes,mem); perturb!(sim;noise=0.05); empty!(history)
-    viz!(sim;duration,video=strakes ? "viv_strakes.mp4" : "viv.mp4", isomesh=iso_level/D,
+    viz!(sim;duration,remeasure=fsi!,video=strakes ? "viv_strakes.mp4" : "viv.mp4", isomesh=iso_level/D,
          color=RGBAf(0.35,0.55,0.8,0.6),transparency=true,body2mesh=true,body_color=:grey40,hidedecorations=true)
     copy(history)
 end
